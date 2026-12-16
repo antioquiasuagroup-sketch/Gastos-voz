@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Gastos por Voz</title>
+  <style>
+    body { font-family: system-ui, -apple-system, sans-serif; background: #f4fbf8; color: #11201d; margin: 0; padding: 20px; }
+    .card { max-width: 460px; margin: 0 auto; background: #fff; border-radius: 16px; padding: 20px; box-shadow: 0 6px 24px rgba(0,0,0,0.08); }
+    h1 { font-size: 1.3rem; margin: 0 0 6px; color: #006a61; }
+    p.sub { font-size: 0.9rem; color: #4a635f; margin: 0 0 16px; }
+    label { display: block; font-size: 0.8rem; font-weight: 600; margin-top: 12px; color: #2b423e; }
+    input, select { width: 100%; box-sizing: border-box; padding: 10px 12px; border: 1px solid #c5dbd6; border-radius: 10px; font-size: 0.95rem; margin-top: 4px; background: #fff; }
+    .btn-mic { width: 100%; padding: 16px; border: none; border-radius: 14px; background: #006a61; color: #fff; font-size: 1.05rem; font-weight: 700; cursor: pointer; margin-bottom: 12px; }
+    .btn-mic.listening { background: #b3261e; }
+    .btn-save { width: 100%; padding: 14px; border: none; border-radius: 12px; background: #144d47; color: #fff; font-size: 1rem; font-weight: 600; cursor: pointer; margin-top: 16px; }
+    .status { font-size: 0.85rem; margin-top: 10px; text-align: center; min-height: 20px; color: #006a61; font-weight: 600; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>Registrar Gasto por Voz</h1>
+    <p class="sub">Di algo como: <em>"Gasté 45 mil en almuerzo con tarjeta débito"</em></p>
+
+    <label>URL de tu Google Apps Script</label>
+    <input id="webhookUrl" type="url" placeholder="https://script.google.com/macros/s/.../exec" />
+
+    <button id="micBtn" class="btn-mic" type="button">🎤 Hablar ahora</button>
+
+    <label>Transcripción de voz</label>
+    <input id="textoOriginal" type="text" placeholder="Aquí aparecerá lo que digas..." />
+
+    <label>Descripción</label>
+    <input id="descripcion" type="text" placeholder="Ej. Almuerzo" />
+
+    <label>Monto (COP)</label>
+    <input id="monto" type="number" placeholder="45000" />
+
+    <label>Categoría</label>
+    <select id="categoria">
+      <option>Alimentación</option>
+      <option>Transporte y Combustible</option>
+      <option>Vivienda y Servicios</option>
+      <option>Salud y Bienestar</option>
+      <option>Familia y Mascotas</option>
+      <option>Entretenimiento</option>
+      <option>Compras Personales</option>
+      <option>Otros</option>
+    </select>
+
+    <label>Método de Pago</label>
+    <select id="metodoPago">
+      <option>Tarjeta Débito</option>
+      <option>Tarjeta Crédito</option>
+      <option>Efectivo</option>
+      <option>Transferencia / PSE</option>
+    </select>
+
+    <button id="saveBtn" class="btn-save" type="button">Guardar en Cuadro de Gastos</button>
+    <div id="status" class="status"></div>
+  </div>
+
+  <script>
+    const webhookInput = document.getElementById("webhookUrl");
+    webhookInput.value = localStorage.getItem("sua_gastos_webhook") || "";
+    webhookInput.addEventListener("change", () => localStorage.setItem("sua_gastos_webhook", webhookInput.value.trim()));
+
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    const micBtn = document.getElementById("micBtn");
+    const statusEl = document.getElementById("status");
+
+    function parseVoiceText(text) {
+      document.getElementById("textoOriginal").value = text;
+      document.getElementById("descripcion").value = text;
+      const clean = text.toLowerCase().replace(/\./g, "").replace(/,/g, ".");
+      const mMil = clean.match(/(\d+(?:\.\d+)?)\s*(mil|k)/);
+      const mMillon = clean.match(/(\d+(?:\.\d+)?)\s*millon(?:es)?/);
+      const mNum = clean.match(/(\d{3,})/);
+      let monto = 0;
+      if (mMil) monto = Math.round(parseFloat(mMil[1]) * 1000);
+      else if (mMillon) monto = Math.round(parseFloat(mMillon[1]) * 1000000);
+      else if (mNum) monto = parseInt(mNum[1], 10);
+      if (monto > 0) document.getElementById("monto").value = monto;
+
+      const catSelect = document.getElementById("categoria");
+      if (/(almuerzo|comida|cafe|café|restaurante|mercado|supermercado|cena|desayuno)/.test(clean)) catSelect.value = "Alimentación";
+      else if (/(gasolina|combustible|uber|didi|taxi|peaje|parqueadero)/.test(clean)) catSelect.value = "Transporte y Combustible";
+      else if (/(arriendo|administracion|administración|luz|agua|gas|internet)/.test(clean)) catSelect.value = "Vivienda y Servicios";
+      else if (/(farmacia|drogueria|droguería|medico|médico|gimnasio|suplemento)/.test(clean)) catSelect.value = "Salud y Bienestar";
+      else if (/(hijo|hijos|colegio|perro|bulldog|veterinario|mascota)/.test(clean)) catSelect.value = "Familia y Mascotas";
+      else if (/(cine|salida|bar|concierto|netflix|spotify)/.test(clean)) catSelect.value = "Entretenimiento";
+      else if (/(ropa|camisa|pantalon|pantalón|zapatos|tenis|perfume)/.test(clean)) catSelect.value = "Compras Personales";
+
+      const paySelect = document.getElementById("metodoPago");
+      if (/credito|crédito/.test(clean)) paySelect.value = "Tarjeta Crédito";
+      else if (/efectivo/.test(clean)) paySelect.value = "Efectivo";
+      else if (/transferencia|nequi|daviplata|pse/.test(clean)) paySelect.value = "Transferencia / PSE";
+      else paySelect.value = "Tarjeta Débito";
+    }
+
+    if (SpeechRecognition) {
+      const rec = new SpeechRecognition();
+      rec.lang = "es-CO";
+      rec.interimResults = false;
+      micBtn.addEventListener("click", () => {
+        rec.start();
+        micBtn.classList.add("listening");
+        micBtn.textContent = "🎙️ Escuchando...";
+      });
+      rec.onresult = (e) => {
+        const transcript = e.results[0][0].transcript;
+        parseVoiceText(transcript);
+        statusEl.textContent = "Texto detectado. Revisa y pulsa Guardar.";
+      };
+      rec.onend = () => {
+        micBtn.classList.remove("listening");
+        micBtn.textContent = "🎤 Hablar ahora";
+      };
+    } else {
+      micBtn.textContent = "Usa el micrófono del teclado";
+    }
+
+    document.getElementById("saveBtn").addEventListener("click", async () => {
+      const url = webhookInput.value.trim();
+      if (!url) { statusEl.textContent = "Primero pega la URL de Apps Script."; return; }
+      const payload = {
+        textoOriginal: document.getElementById("textoOriginal").value,
+        descripcion: document.getElementById("descripcion").value,
+        monto: Number(document.getElementById("monto").value || 0),
+        categoria: document.getElementById("categoria").value,
+        metodoPago: document.getElementById("metodoPago").value
+      };
+      statusEl.textContent = "Guardando...";
+      try {
+        await fetch(url, { method: "POST", mode: "no-cors", body: JSON.stringify(payload) });
+        statusEl.textContent = "¡Listo! Gasto enviado a tu Google Sheets.";
+      } catch (err) {
+        statusEl.textContent = "Error al enviar: " + err.message;
+      }
+    });
+  </script>
+</body>
+</html>
