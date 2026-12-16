@@ -20,9 +20,7 @@
 <body>
   <div class="card">
     <h1>Registrar Gasto por Voz</h1>
-    <p class="sub">Di algo como: <em>"Me gasté 30 mil en cerveza con tarjeta débito"</em></p>
-
-    <input id="webhookUrl" type="hidden" value="https://script.google.com/macros/s/AKfycbxN9KfnA7SuMs3RYBC7X1jko8xbK0LfYvG6k3ByCb0ZvP1b9dnqKOFLIgLP9XNtp8sC/exec" />
+    <p class="sub">Di algo como: <em>"Gasté 50 mil en cerveza con tarjeta débito"</em></p>
 
     <button id="micBtn" class="btn-mic" type="button">🎤 Hablar ahora</button>
 
@@ -33,7 +31,7 @@
     <input id="descripcion" type="text" placeholder="Ej. Cerveza" />
 
     <label>Monto (COP)</label>
-    <input id="monto" type="number" placeholder="30000" />
+    <input id="monto" type="number" placeholder="50000" />
 
     <label>Categoría</label>
     <select id="categoria">
@@ -60,13 +58,14 @@
   </div>
 
   <script>
+    const WEBHOOK_URL = "https://script.google.com/macros/s/AKfycbxN9KfnA7SuMs3RYBC7X1jko8xbK0LfYvG6k3ByCb0ZvP1b9dnqKOFLIgLP9XNtp8sC/exec";
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     const micBtn = document.getElementById("micBtn");
     const statusEl = document.getElementById("status");
 
     const reglasCategorias = [
-      { cat: "Entretenimiento", regex: /(cerveza|cervezas|pola|polas|trago|licor|aguardiente|ron|whisky|vino|bar|discoteca|rumba|cine|boleta|concierto|partido|futbol|fútbol|juego|playstation|netflix|spotify|prime|salida|paseo)/ },
-      { cat: "Alimentación", regex: /(almuerzo|comida|cafe|café|tinto|capuchino|restaurante|mercado|supermercado|cena|desayuno|rappi|domicilio|hamburguesa|pizza|perro caliente|empanada|pan|carne|pollo|frutas|verduras|tienda|mecato|helado)/ },
+      { cat: "Entretenimiento", regex: /(cerveza|cervezas|alcohol|pola|polas|trago|licor|aguardiente|ron|whisky|vino|bar|discoteca|rumba|cine|boleta|concierto|partido|futbol|fútbol|juego|playstation|netflix|spotify|prime|salida|paseo)/ },
+      { cat: "Alimentación", regex: /(almuerzo|comida|cafe|café|tinto|capuchino|restaurante|mercado|supermercado|cena|desayuno|rappi|domicilio|hamburguesa|pizza|empanada|pan|carne|pollo|frutas|verduras|tienda|mecato|helado)/ },
       { cat: "Transporte y Combustible", regex: /(gasolina|combustible|tanqueada|corriente|extra|uber|didi|indriver|taxi|peaje|parqueadero|celda|lavadero|lavada|aceite|llanta|taller|mecanico|mecánico|bus|metro|avion|avión|vuelo|tiquete)/ },
       { cat: "Vivienda y Servicios", regex: /(arriendo|administracion|administración|luz|energia|energía|agua|gas|internet|wifi|celular|plan|recarga|epm|claro|movistar|tigo|aseo|reparacion|reparación)/ },
       { cat: "Salud y Bienestar", regex: /(farmacia|drogueria|droguería|medicamento|pastilla|medico|médico|consulta|examen|odontologo|odontólogo|gimnasio|gym|entreno|suplemento|proteina|proteína|creatina|vitamina|magnesio|peluqueria|peluquería|barberia|barbería|corte)/ },
@@ -76,32 +75,40 @@
 
     function limpiarDescripcion(texto) {
       let limpio = texto
-        .replace(/^(me\s+gast[eé]|gast[eé]|pagu[eé]|compr[eé]|di|fueron|son)\s+/i, "")
-        .replace(/\$?\s*\d+(?:[.,]\d+)*\s*(mil|k|millon(?:es)?|pesos)?\s*(en|de|por)?\s*/i, "")
+        .replace(/^(me\s+gast[eé]|gast[eé]|gasto\s+de|pagu[eé]|compr[eé]|di|fueron|son)\s+/i, "")
+        .replace(/\$?\s*\d+(?:[\s.,]\d+)*\s*(mil|k|millon(?:es)?|pesos)?\s*(en|de|por)?\s*/gi, " ")
         .replace(/\s+(con|en|por)\s+(tarjeta\s+(de\s+)?(d[eé]bito|cr[eé]dito)|efectivo|transferencia|nequi|daviplata|pse).*$/i, "")
+        .replace(/\s+/g, " ")
         .trim();
       if (!limpio) return texto;
       return limpio.charAt(0).toUpperCase() + limpio.slice(1);
+    }
+
+    function extraerMontoJS(texto) {
+      const clean = texto.toLowerCase()
+        .replace(/(\d)\s+(\d{3})\b/g, "$1$2")
+        .replace(/\./g, "")
+        .replace(/,/g, ".");
+      const mMil = clean.match(/(\d+(?:\.\d+)?)\s*(mil|k)/);
+      if (mMil) return Math.round(parseFloat(mMil[1]) * 1000);
+      const mMillon = clean.match(/(\d+(?:\.\d+)?)\s*millon(?:es)?/);
+      if (mMillon) return Math.round(parseFloat(mMillon[1]) * 1000000);
+      const mNum = clean.match(/(\d{3,})/);
+      return mNum ? parseInt(mNum[1], 10) : 0;
     }
 
     function parseVoiceText(text) {
       document.getElementById("textoOriginal").value = text;
       document.getElementById("descripcion").value = limpiarDescripcion(text);
 
-      const clean = text.toLowerCase().replace(/\./g, "").replace(/,/g, ".");
-      const mMil = clean.match(/(\d+(?:\.\d+)?)\s*(mil|k)/);
-      const mMillon = clean.match(/(\d+(?:\.\d+)?)\s*millon(?:es)?/);
-      const mNum = clean.match(/(\d{3,})/);
-      let monto = 0;
-      if (mMil) monto = Math.round(parseFloat(mMil[1]) * 1000);
-      else if (mMillon) monto = Math.round(parseFloat(mMillon[1]) * 1000000);
-      else if (mNum) monto = parseInt(mNum[1], 10);
+      const monto = extraerMontoJS(text);
       if (monto > 0) document.getElementById("monto").value = monto;
 
       const catSelect = document.getElementById("categoria");
+      const cleanLower = text.toLowerCase();
       let encontrada = "Otros";
       for (const regla of reglasCategorias) {
-        if (regla.regex.test(clean)) {
+        if (regla.regex.test(cleanLower)) {
           encontrada = regla.cat;
           break;
         }
@@ -109,9 +116,9 @@
       catSelect.value = encontrada;
 
       const paySelect = document.getElementById("metodoPago");
-      if (/credito|crédito|mastercard|visa|amex/.test(clean)) paySelect.value = "Tarjeta Crédito";
-      else if (/efectivo|billete|moneda/.test(clean)) paySelect.value = "Efectivo";
-      else if (/transferencia|nequi|daviplata|pse|bancolombia/.test(clean)) paySelect.value = "Transferencia / PSE";
+      if (/credito|crédito|mastercard|visa|amex/.test(cleanLower)) paySelect.value = "Tarjeta Crédito";
+      else if (/efectivo|billete|moneda/.test(cleanLower)) paySelect.value = "Efectivo";
+      else if (/transferencia|nequi|daviplata|pse|bancolombia/.test(cleanLower)) paySelect.value = "Transferencia / PSE";
       else paySelect.value = "Tarjeta Débito";
     }
 
@@ -138,7 +145,6 @@
     }
 
     document.getElementById("saveBtn").addEventListener("click", async () => {
-      const url = document.getElementById("webhookUrl").value.trim();
       const payload = {
         textoOriginal: document.getElementById("textoOriginal").value,
         descripcion: document.getElementById("descripcion").value,
@@ -148,7 +154,7 @@
       };
       statusEl.textContent = "Guardando...";
       try {
-        await fetch(url, { method: "POST", mode: "no-cors", body: JSON.stringify(payload) });
+        await fetch(WEBHOOK_URL, { method: "POST", mode: "no-cors", body: JSON.stringify(payload) });
         statusEl.textContent = "¡Guardado en " + payload.categoria + "!";
       } catch (err) {
         statusEl.textContent = "Error al enviar: " + err.message;
