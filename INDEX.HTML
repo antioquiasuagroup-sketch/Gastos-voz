@@ -20,10 +20,9 @@
 <body>
   <div class="card">
     <h1>Registrar Gasto por Voz</h1>
-    <p class="sub">Di algo como: <em>"Gasté 45 mil en almuerzo con tarjeta débito"</em></p>
+    <p class="sub">Di algo como: <em>"Me gasté 30 mil en cerveza con tarjeta débito"</em></p>
 
-    <label>URL de tu Google Apps Script</label>
-    <input id="webhookUrl" type="url" placeholder="https://script.google.com/macros/s/.../exec" />
+    <input id="webhookUrl" type="hidden" value="https://script.google.com/macros/s/AKfycbxN9KfnA7SuMs3RYBC7X1jko8xbK0LfYvG6k3ByCb0ZvP1b9dnqKOFLIgLP9XNtp8sC/exec" />
 
     <button id="micBtn" class="btn-mic" type="button">🎤 Hablar ahora</button>
 
@@ -31,29 +30,29 @@
     <input id="textoOriginal" type="text" placeholder="Aquí aparecerá lo que digas..." />
 
     <label>Descripción</label>
-    <input id="descripcion" type="text" placeholder="Ej. Almuerzo" />
+    <input id="descripcion" type="text" placeholder="Ej. Cerveza" />
 
     <label>Monto (COP)</label>
-    <input id="monto" type="number" placeholder="45000" />
+    <input id="monto" type="number" placeholder="30000" />
 
     <label>Categoría</label>
     <select id="categoria">
-      <option>Alimentación</option>
-      <option>Transporte y Combustible</option>
-      <option>Vivienda y Servicios</option>
-      <option>Salud y Bienestar</option>
-      <option>Familia y Mascotas</option>
-      <option>Entretenimiento</option>
-      <option>Compras Personales</option>
-      <option>Otros</option>
+      <option value="Alimentación">Alimentación</option>
+      <option value="Transporte y Combustible">Transporte y Combustible</option>
+      <option value="Vivienda y Servicios">Vivienda y Servicios</option>
+      <option value="Salud y Bienestar">Salud y Bienestar</option>
+      <option value="Familia y Mascotas">Familia y Mascotas</option>
+      <option value="Entretenimiento">Entretenimiento</option>
+      <option value="Compras Personales">Compras Personales</option>
+      <option value="Otros" selected>Otros</option>
     </select>
 
     <label>Método de Pago</label>
     <select id="metodoPago">
-      <option>Tarjeta Débito</option>
-      <option>Tarjeta Crédito</option>
-      <option>Efectivo</option>
-      <option>Transferencia / PSE</option>
+      <option value="Tarjeta Débito">Tarjeta Débito</option>
+      <option value="Tarjeta Crédito">Tarjeta Crédito</option>
+      <option value="Efectivo">Efectivo</option>
+      <option value="Transferencia / PSE">Transferencia / PSE</option>
     </select>
 
     <button id="saveBtn" class="btn-save" type="button">Guardar en Cuadro de Gastos</button>
@@ -61,17 +60,34 @@
   </div>
 
   <script>
-    const webhookInput = document.getElementById("webhookUrl");
-    webhookInput.value = localStorage.getItem("sua_gastos_webhook") || "";
-    webhookInput.addEventListener("change", () => localStorage.setItem("sua_gastos_webhook", webhookInput.value.trim()));
-
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     const micBtn = document.getElementById("micBtn");
     const statusEl = document.getElementById("status");
 
+    const reglasCategorias = [
+      { cat: "Entretenimiento", regex: /(cerveza|cervezas|pola|polas|trago|licor|aguardiente|ron|whisky|vino|bar|discoteca|rumba|cine|boleta|concierto|partido|futbol|fútbol|juego|playstation|netflix|spotify|prime|salida|paseo)/ },
+      { cat: "Alimentación", regex: /(almuerzo|comida|cafe|café|tinto|capuchino|restaurante|mercado|supermercado|cena|desayuno|rappi|domicilio|hamburguesa|pizza|perro caliente|empanada|pan|carne|pollo|frutas|verduras|tienda|mecato|helado)/ },
+      { cat: "Transporte y Combustible", regex: /(gasolina|combustible|tanqueada|corriente|extra|uber|didi|indriver|taxi|peaje|parqueadero|celda|lavadero|lavada|aceite|llanta|taller|mecanico|mecánico|bus|metro|avion|avión|vuelo|tiquete)/ },
+      { cat: "Vivienda y Servicios", regex: /(arriendo|administracion|administración|luz|energia|energía|agua|gas|internet|wifi|celular|plan|recarga|epm|claro|movistar|tigo|aseo|reparacion|reparación)/ },
+      { cat: "Salud y Bienestar", regex: /(farmacia|drogueria|droguería|medicamento|pastilla|medico|médico|consulta|examen|odontologo|odontólogo|gimnasio|gym|entreno|suplemento|proteina|proteína|creatina|vitamina|magnesio|peluqueria|peluquería|barberia|barbería|corte)/ },
+      { cat: "Familia y Mascotas", regex: /(hijo|hijos|colegio|pension|pensión|utiles|útiles|uniforme|juguete|perro|bulldog|veterinario|concentrado|cuido|mascota|familia|regalo)/ },
+      { cat: "Compras Personales", regex: /(ropa|camisa|camiseta|polo|pantalon|pantalón|jean|zapatos|tenis|perfume|locion|loción|reloj|accesorio|celular|cargador|cable|audifonos|audífonos)/ }
+    ];
+
+    function limpiarDescripcion(texto) {
+      let limpio = texto
+        .replace(/^(me\s+gast[eé]|gast[eé]|pagu[eé]|compr[eé]|di|fueron|son)\s+/i, "")
+        .replace(/\$?\s*\d+(?:[.,]\d+)*\s*(mil|k|millon(?:es)?|pesos)?\s*(en|de|por)?\s*/i, "")
+        .replace(/\s+(con|en|por)\s+(tarjeta\s+(de\s+)?(d[eé]bito|cr[eé]dito)|efectivo|transferencia|nequi|daviplata|pse).*$/i, "")
+        .trim();
+      if (!limpio) return texto;
+      return limpio.charAt(0).toUpperCase() + limpio.slice(1);
+    }
+
     function parseVoiceText(text) {
       document.getElementById("textoOriginal").value = text;
-      document.getElementById("descripcion").value = text;
+      document.getElementById("descripcion").value = limpiarDescripcion(text);
+
       const clean = text.toLowerCase().replace(/\./g, "").replace(/,/g, ".");
       const mMil = clean.match(/(\d+(?:\.\d+)?)\s*(mil|k)/);
       const mMillon = clean.match(/(\d+(?:\.\d+)?)\s*millon(?:es)?/);
@@ -83,18 +99,19 @@
       if (monto > 0) document.getElementById("monto").value = monto;
 
       const catSelect = document.getElementById("categoria");
-      if (/(almuerzo|comida|cafe|café|restaurante|mercado|supermercado|cena|desayuno)/.test(clean)) catSelect.value = "Alimentación";
-      else if (/(gasolina|combustible|uber|didi|taxi|peaje|parqueadero)/.test(clean)) catSelect.value = "Transporte y Combustible";
-      else if (/(arriendo|administracion|administración|luz|agua|gas|internet)/.test(clean)) catSelect.value = "Vivienda y Servicios";
-      else if (/(farmacia|drogueria|droguería|medico|médico|gimnasio|suplemento)/.test(clean)) catSelect.value = "Salud y Bienestar";
-      else if (/(hijo|hijos|colegio|perro|bulldog|veterinario|mascota)/.test(clean)) catSelect.value = "Familia y Mascotas";
-      else if (/(cine|salida|bar|concierto|netflix|spotify)/.test(clean)) catSelect.value = "Entretenimiento";
-      else if (/(ropa|camisa|pantalon|pantalón|zapatos|tenis|perfume)/.test(clean)) catSelect.value = "Compras Personales";
+      let encontrada = "Otros";
+      for (const regla of reglasCategorias) {
+        if (regla.regex.test(clean)) {
+          encontrada = regla.cat;
+          break;
+        }
+      }
+      catSelect.value = encontrada;
 
       const paySelect = document.getElementById("metodoPago");
-      if (/credito|crédito/.test(clean)) paySelect.value = "Tarjeta Crédito";
-      else if (/efectivo/.test(clean)) paySelect.value = "Efectivo";
-      else if (/transferencia|nequi|daviplata|pse/.test(clean)) paySelect.value = "Transferencia / PSE";
+      if (/credito|crédito|mastercard|visa|amex/.test(clean)) paySelect.value = "Tarjeta Crédito";
+      else if (/efectivo|billete|moneda/.test(clean)) paySelect.value = "Efectivo";
+      else if (/transferencia|nequi|daviplata|pse|bancolombia/.test(clean)) paySelect.value = "Transferencia / PSE";
       else paySelect.value = "Tarjeta Débito";
     }
 
@@ -110,7 +127,7 @@
       rec.onresult = (e) => {
         const transcript = e.results[0][0].transcript;
         parseVoiceText(transcript);
-        statusEl.textContent = "Texto detectado. Revisa y pulsa Guardar.";
+        statusEl.textContent = "Detectado: " + document.getElementById("categoria").value + ". Pulsa Guardar.";
       };
       rec.onend = () => {
         micBtn.classList.remove("listening");
@@ -121,8 +138,7 @@
     }
 
     document.getElementById("saveBtn").addEventListener("click", async () => {
-      const url = webhookInput.value.trim();
-      if (!url) { statusEl.textContent = "Primero pega la URL de Apps Script."; return; }
+      const url = document.getElementById("webhookUrl").value.trim();
       const payload = {
         textoOriginal: document.getElementById("textoOriginal").value,
         descripcion: document.getElementById("descripcion").value,
@@ -133,7 +149,7 @@
       statusEl.textContent = "Guardando...";
       try {
         await fetch(url, { method: "POST", mode: "no-cors", body: JSON.stringify(payload) });
-        statusEl.textContent = "¡Listo! Gasto enviado a tu Google Sheets.";
+        statusEl.textContent = "¡Guardado en " + payload.categoria + "!";
       } catch (err) {
         statusEl.textContent = "Error al enviar: " + err.message;
       }
